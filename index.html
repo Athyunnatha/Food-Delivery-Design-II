@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🍔 Food Ordering App - Full Command Pattern</title>
+<style>
+body { margin:0; font-family:'Segoe UI', sans-serif; background: linear-gradient(to bottom, #ffecd2, #fcb69f); color:#333; }
+h1{text-align:center; padding:20px 0; color:#ff4d4d;}
+.container{ width:90%; max-width:600px; margin:20px auto; padding:20px; border-radius:15px; background:#fff; box-shadow:0 4px 15px rgba(0,0,0,0.1);}
+.card{ display:flex; align-items:center; padding:10px; margin:10px 0; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.1); cursor:pointer; transition:0.2s; background:#fff;}
+.card:hover{ transform:scale(1.03); box-shadow:0 6px 15px rgba(0,0,0,0.2);}
+.card h3{margin:0; color:#ff4d4d;}
+.card p{margin:5px 0 0 0; font-weight:bold;}
+button{ background:#ff4d4d; color:white; border:none; padding:10px 20px; border-radius:10px; cursor:pointer; transition:0.3s; font-size:1em; }
+button:hover{ background:#e60000; }
+input, select{ width:100%; padding:10px; margin:5px 0 15px 0; border-radius:8px; border:1px solid #ccc; font-size:1em; }
+.cart-item{ display:flex; justify-content:space-between; align-items:center; margin:10px 0; border-bottom:1px solid #ccc; padding-bottom:5px;}
+.cart-item button{ padding:4px 8px; font-size:0.9em; margin-left:5px;}
+.progress-container{ width:100%; background:#ddd; border-radius:10px; overflow:hidden; margin-top:20px;}
+.progress-bar{ width:0%; height:20px; background:#ff4d4d; text-align:center; color:white; line-height:20px; transition:0.5s;}
+.notification{margin-top:10px; color:green; font-weight:bold; text-align:center;}
+</style>
+</head>
+<body>
+<h1>🍔 Food Ordering App</h1>
+
+<!-- Restaurant List -->
+<div id="restaurant-list" class="container">
+  <h2>Select a Restaurant</h2>
+  <div id="restaurants"></div>
+</div>
+
+<!-- Menu List -->
+<div id="menu-list" class="container" style="display:none;">
+  <h2>Menu</h2>
+  <div id="menu"></div>
+  <button onclick="backToRestaurants()">⬅ Back to Restaurants</button>
+</div>
+
+<!-- Dish Details -->
+<div id="details-page" class="container" style="display:none;">
+  <h2>Dish Details</h2>
+  <p id="dishName"></p>
+  <p id="dishPrice"></p>
+  <label>Quantity:
+    <input type="number" id="quantity" min="1" value="1">
+  </label>
+  <label>Address:
+    <input type="text" id="address" placeholder="Enter your address">
+  </label>
+  <label>Phone:
+    <input type="text" id="phone" placeholder="Enter your phone number">
+  </label>
+  <button onclick="addToCartFromDetails()">Add to Cart</button>
+</div>
+
+<!-- Cart -->
+<div id="cart" class="container" style="display:none;">
+  <h2>Shopping Cart</h2>
+  <div id="cart-items"></div>
+  <button onclick="applyCouponPrompt()">Apply Coupon</button>
+  <button onclick="checkout()">Proceed to Payment</button>
+</div>
+
+<!-- Payment -->
+<div id="order-form" class="container" style="display:none;">
+  <h2>Payment</h2>
+  <form id="orderDetailsForm">
+    <p>Total Amount: ₹<span id="totalAmount">0</span></p>
+    <label>Payment Method:
+      <select id="paymentMethod" required>
+        <option value="CardPayment">Card</option>
+        <option value="UPIPayment">UPI</option>
+        <option value="WalletPayment">Wallet</option>
+        <option value="CODPayment">Cash on Delivery</option>
+      </select>
+    </label>
+    <button type="submit">Pay</button>
+  </form>
+</div>
+
+<!-- Order Tracking -->
+<div id="order-tracking" class="container" style="display:none;">
+  <h2>Order Tracking</h2>
+  <div class="progress-container">
+    <div class="progress-bar" id="progressBar">0%</div>
+  </div>
+  <p id="trackingMessage"></p>
+  <button onclick="cancelOrder()">Cancel Order</button>
+  <button onclick="returnOrder()">Return Order</button>
+</div>
+
+<div id="notifications" class="notification"></div>
+
+<script>
+// ===== Observer Pattern =====
+class Product {
+  constructor(name, price) { this.name=name; this.price=price; this.observers=[]; }
+  attach(observer){ this.observers.push(observer); }
+  notify(){ this.observers.forEach(o=>o.update(this)); }
+  setPrice(price){ this.price=price; this.notify(); }
+}
+class User {
+  constructor(name){ this.name=name; }
+  update(product){ document.getElementById('notifications').textContent=`${this.name} notified: ${product.name} is now ₹${product.price}`; }
+}
+
+// ===== Strategy Pattern =====
+class PaymentStrategy{ pay(amount){ throw "not implemented"; } }
+class CardPayment extends PaymentStrategy{ pay(amount){ alert(`Paid ₹${amount} using Card`);} }
+class UPIPayment extends PaymentStrategy{ pay(amount){ alert(`Paid ₹${amount} using UPI`);} }
+class WalletPayment extends PaymentStrategy{ pay(amount){ alert(`Paid ₹${amount} using Wallet`);} }
+class CODPayment extends PaymentStrategy{ pay(amount){ alert(`Order confirmed. Pay ₹${amount} on delivery`);} }
+class CheckoutService{ constructor(strategy){ this.strategy=strategy; } setStrategy(strategy){this.strategy=strategy;} checkout(amount){this.strategy.pay(amount);} }
+
+// ===== Command Pattern =====
+class Command { execute(){ throw "execute not implemented"; } undo(){ throw "undo not implemented"; } }
+
+// Cart and Order Receivers
+class CartService{
+  constructor(){ this.items=[]; this.coupons=[]; }
+  addItem(item){ 
+    const existing=this.items.find(i=>i.name===item.name);
+    if(existing) existing.quantity++; else this.items.push({...item, quantity:1});
+    renderCart();
+  }
+  removeItem(item){
+    const existing=this.items.find(i=>i.name===item.name);
+    if(existing){
+      if(existing.quantity>1) existing.quantity--;
+      else this.items=this.items.filter(i=>i.name!==item.name);
+    }
+    renderCart();
+  }
+  applyCoupon(coupon){ this.coupons.push(coupon); alert(`Coupon ${coupon} applied!`); }
+}
+
+class OrderService{
+  placeOrder(items){ alert(`Order placed: ${items.map(i=>i.name+'x'+i.quantity).join(', ')}`); }
+  cancelOrder(){ alert('Order canceled!'); }
+  returnOrder(){ alert('Order returned!'); }
+}
+
+// Concrete Commands
+class AddItemCommand extends Command{ constructor(cart,item){ super(); this.cart=cart; this.item=item; } execute(){ this.cart.addItem(this.item); } undo(){ this.cart.removeItem(this.item); } }
+class RemoveItemCommand extends Command{ constructor(cart,item){ super(); this.cart=cart; this.item=item; } execute(){ this.cart.removeItem(this.item); } undo(){ this.cart.addItem(this.item); } }
+class ApplyCouponCommand extends Command{ constructor(cart,coupon){ super(); this.cart=cart; this.coupon=coupon; } execute(){ this.cart.applyCoupon(this.coupon); } undo(){ this.cart.coupons=this.cart.coupons.filter(c=>c!==this.coupon); } }
+class PlaceOrderCommand extends Command{ constructor(orderService,items){ super(); this.orderService=orderService; this.items=items; } execute(){ this.orderService.placeOrder(this.items); } undo(){ this.orderService.cancelOrder(); } }
+class CancelOrderCommand extends Command{ constructor(orderService){ super(); this.orderService=orderService; } execute(){ this.orderService.cancelOrder(); } undo(){ alert('Undo cancel not implemented'); } }
+class ReturnOrderCommand extends Command{ constructor(orderService){ super(); this.orderService=orderService; } execute(){ this.orderService.returnOrder(); } undo(){ alert('Undo return not implemented'); } }
+
+// Invoker
+class CommandInvoker{ constructor(){ this.history=[]; } runCommand(cmd){ cmd.execute(); this.history.push(cmd); } undo(){ const cmd=this.history.pop(); if(cmd) cmd.undo(); } }
+
+const cart=new CartService();
+const orderService=new OrderService();
+const invoker=new CommandInvoker();
+let currentRestaurant=null;
+let currentDish=null;
+let checkoutService=new CheckoutService(new CardPayment());
+
+// Restaurants
+const restaurants=[
+  {name:"Pizza Palace", menu:[ new Product("Margherita",250), new Product("Pepperoni",300), new Product("Veggie Pizza",220)]},
+  {name:"Burger Hub", menu:[ new Product("Cheese Burger",150), new Product("Veggie Burger",120), new Product("Chicken Burger",180)]},
+  {name:"Sushi World", menu:[ new Product("Salmon Roll",350), new Product("Tuna Roll",400), new Product("Veggie Roll",300)]},
+  {name:"Pasta Corner", menu:[ new Product("Alfredo Pasta",280), new Product("Veggie Pasta",240), new Product("Bolognese Pasta",300)]},
+  {name:"Ice Cream Station", menu:[ new Product("Vanilla",120), new Product("Chocolate",130), new Product("Strawberry",140)]}
+];
+
+// ===== Rendering and UI =====
+const restaurantContainer=document.getElementById("restaurants");
+const menuContainer=document.getElementById("menu");
+restaurants.forEach((res,i)=>{
+  const card=document.createElement("div");
+  card.className="card"; card.innerHTML=`<h3>${res.name}</h3>`;
+  card.onclick=()=>showMenu(i);
+  restaurantContainer.appendChild(card);
+});
+
+function showMenu(index){
+  currentRestaurant=restaurants[index];
+  menuContainer.innerHTML="";
+  currentRestaurant.menu.forEach(prod=>{
+    const card=document.createElement("div");
+    card.className="card"; card.innerHTML=`<div><h3>${prod.name}</h3><p>₹${prod.price}</p></div>`;
+    card.onclick=()=>showDetailsPage(prod);
+    menuContainer.appendChild(card);
+  });
+  document.getElementById("restaurant-list").style.display="none";
+  document.getElementById("menu-list").style.display="block";
+}
+function backToRestaurants(){ document.getElementById("restaurant-list").style.display="block"; document.getElementById("menu-list").style.display="none"; }
+function showDetailsPage(dish){
+  currentDish=dish;
+  document.getElementById("dishName").textContent=dish.name;
+  document.getElementById("dishPrice").textContent="Price: ₹"+dish.price;
+  document.getElementById("menu-list").style.display="none";
+  document.getElementById("details-page").style.display="block";
+}
+function addToCartFromDetails(){
+  const qty=parseInt(document.getElementById("quantity").value);
+  const address=document.getElementById("address").value.trim();
+  const phone=document.getElementById("phone").value.trim();
+  if(!address || !phone){ alert("Please fill address and phone."); return; }
+  for(let i=0;i<qty;i++){
+    const cmd=new AddItemCommand(cart,currentDish);
+    invoker.runCommand(cmd);
+  }
+  const user=new User("You"); currentDish.attach(user);
+  document.getElementById("details-page").style.display="none";
+  document.getElementById("cart").style.display="block";
+}
+
+// Render cart
+function renderCart(){
+  const list=document.getElementById("cart-items");
+  list.innerHTML="";
+  cart.items.forEach((item,i)=>{
+    const div=document.createElement("div");
+    div.className="cart-item";
+    div.innerHTML=`<span>${item.name} - ₹${item.price} x ${item.quantity}</span>
+      <span>
+        <button onclick="increaseItem(${i})">+</button>
+        <button onclick="decreaseItem(${i})">−</button>
+      </span>`;
+    list.appendChild(div);
+  });
+}
+function increaseItem(i){ invoker.runCommand(new AddItemCommand(cart,cart.items[i])); }
+function decreaseItem(i){ invoker.runCommand(new RemoveItemCommand(cart,cart.items[i])); }
+
+// Apply coupon prompt
+function applyCouponPrompt(){
+  const coupon=prompt("Enter coupon code:"); if(coupon) invoker.runCommand(new ApplyCouponCommand(cart,coupon));
+}
+
+// Checkout
+function checkout(){
+  document.getElementById("cart").style.display="none";
+  const total=cart.items.reduce((a,b)=>a+b.price*b.quantity,0);
+  document.getElementById("totalAmount").textContent=total;
+  document.getElementById("order-form").style.display="block";
+}
+document.getElementById("orderDetailsForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  const method=document.getElementById("paymentMethod").value;
+  if(method==="CardPayment") checkoutService.setStrategy(new CardPayment());
+  else if(method==="UPIPayment") checkoutService.setStrategy(new UPIPayment());
+  else if(method==="WalletPayment") checkoutService.setStrategy(new WalletPayment());
+  else checkoutService.setStrategy(new CODPayment());
+  const amount=cart.items.reduce((a,b)=>a+b.price*b.quantity,0);
+  checkoutService.checkout(amount);
+  invoker.runCommand(new PlaceOrderCommand(orderService, cart.items));
+  document.getElementById("order-form").style.display="none";
+  document.getElementById("order-tracking").style.display="block";
+  startTracking();
+});
+
+// Order Tracking
+function startTracking(){
+  const progressBar=document.getElementById("progressBar");
+  const message=document.getElementById("trackingMessage");
+  const steps=["Preparing your order...","Order is on the way...","Order is arriving...","Order Delivered! Enjoy 🍽️"];
+  let i=0;
+  const interval=setInterval(()=>{
+    if(i<steps.length){
+      message.textContent=steps[i];
+      let width=((i+1)/steps.length)*100;
+      progressBar.style.width=width+"%";
+      progressBar.textContent=Math.round(width)+"%";
+      i++;
+    } else clearInterval(interval);
+  },2000);
+}
+
+// Cancel / Return Order
+function cancelOrder(){ invoker.runCommand(new CancelOrderCommand(orderService)); }
+function returnOrder(){ invoker.runCommand(new ReturnOrderCommand(orderService)); }
+
+// Simulate price drop
+setTimeout(()=>{ restaurants[0].menu[0].setPrice(200); },10000);
+
+</script>
+</body>
+</html>
